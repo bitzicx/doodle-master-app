@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.5
+
+Compatible with backend v0.1.1 for live drawing; earlier backends keep completed-stroke drawing.
+
+- Stream normalized point batches about 30 times per second while the finger moves, retaining color and thickness per stroke.
+- Merge batches by stroke ID and point offset so separate gestures stay separate and undo removes a whole stroke.
+- Keep the final `draw` snapshot for older Android clients and to repair batches missed during reconnect.
+- Cancel incomplete strokes on gesture cancellation, clear, disconnect, or turn end; render the first received point immediately.
+- Add virtual-time sender tests, receiver tests, and real Go/Kotlin WebSocket compatibility checks proving points arrive before the final stroke.
+
 ## v0.9.4
 
 - Fix CI Android SDK setup by selecting the tested command-line tools version and installing platform-tools without the retired `tools` package.

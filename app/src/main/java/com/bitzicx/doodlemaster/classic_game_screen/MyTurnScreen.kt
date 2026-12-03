@@ -34,10 +34,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +54,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.bitzicx.doodlemaster.StrokeStreamer
+import com.bitzicx.doodlemaster.GameEvent
 import com.bitzicx.doodlemaster.DrawnPath
 import com.bitzicx.doodlemaster.Player
 import com.bitzicx.doodlemaster.VectorAvatar
@@ -65,9 +69,10 @@ fun MyTurnScreen(
     remainingTime: Int,
     messages: List<Chat>,
     enabled: Boolean = true,
+    streamingEnabled: Boolean = false,
     onUndo:() -> Unit,
     onClear:() ->Unit,
-    returnPath: (DrawnPath) -> Unit
+    sendDrawingEvent: (GameEvent) -> Boolean
 
 ) {
 
@@ -77,7 +82,10 @@ fun MyTurnScreen(
     val listState = rememberLazyListState()
     var showStrokeSize by remember { mutableStateOf(false) }
 
-    val currentPoints = remember { mutableStateListOf<Offset>() }
+    val scope = rememberCoroutineScope()
+    val currentSender by rememberUpdatedState(sendDrawingEvent)
+    val streamer = remember(scope) { StrokeStreamer(scope, send = { currentSender(it) }) }
+    DisposableEffect(streamer) { onDispose { streamer.cancel() } }
 
     LaunchedEffect(messages.size) {
             if (messages.isNotEmpty()) {
@@ -150,53 +158,41 @@ fun MyTurnScreen(
                         .fillMaxSize()
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color.White)
-                        .pointerInput(enabled) {
+                        .pointerInput(enabled, streamingEnabled) {
                             if (!enabled) return@pointerInput
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    currentPoints.clear()
-                                    currentPoints.add(offset)
-                                    val newPath = Path().apply {
-                                        moveTo(offset.x, offset.y)
-                                    }
-                                    currentPath = newPath
-                                },
-
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    currentPoints.add(change.position)
-                                    currentPath?.lineTo(change.position.x, change.position.y)
-                                    // Re-assign to trigger recomposition during drag
-                                    currentPath =
-                                        currentPath?.let { Path().apply { addPath(it) } }
-
-                                },
-                                onDragEnd = {
-                                    currentPath?.let {
-                                        // normalize before saving/sending
-                                        val normalizedPoints = currentPoints.map { offset ->
-                                            Offset(
-                                                x = offset.x / size.width.toFloat(),
-                                                y = offset.y / size.height.toFloat()
-                                            )
+                            try {
+                                detectDragGestures(
+                                    onDragStart = { offset ->
+                                        streamer.begin(Offset(offset.x / size.width, offset.y / size.height),
+                                            currentColor, currentStrokeWidth, streamingEnabled)
+                                        val newPath = Path().apply {
+                                            moveTo(offset.x, offset.y)
                                         }
-                                        val drawnPath = DrawnPath(
-                                            points = normalizedPoints,   // 0.0 to 1.0
-                                            color = currentColor,
-                                            strokeWidth = currentStrokeWidth
-                                        )
-                                        returnPath(drawnPath)   // send normalized points
+                                        currentPath = newPath
+                                    },
 
+                                    onDrag = { change, _ ->
+                                        change.consume()
+                                        streamer.add(Offset(change.position.x / size.width, change.position.y / size.height))
+                                        currentPath?.lineTo(change.position.x, change.position.y)
+                                        // Re-assign to trigger recomposition during drag
+                                        currentPath =
+                                            currentPath?.let { Path().apply { addPath(it) } }
+
+                                    },
+                                    onDragEnd = {
+                                        streamer.finish()
                                         currentPath = null
-                                        currentPoints.clear()
+                                    },
+                                    onDragCancel = {
+                                        streamer.cancel()
+                                        currentPath = null
                                     }
-                                },
-
-                                onDragCancel = {
-                                    currentPath = null
-                                    currentPoints.clear()
-                                }
-                            )
+                                )
+                            } finally {
+                                streamer.cancel()
+                                currentPath = null
+                            }
                         }
                 ) {
 
@@ -209,7 +205,7 @@ fun MyTurnScreen(
                     }
 
                     // Draw completed paths
-                    paths.forEach { drawn ->
+                    paths.filter { currentPath == null || it.strokeId != streamer.activeStrokeId }.forEach { drawn ->
                         val path = Path().apply {
                             drawn.points.forEachIndexed { i, offset ->
                                 val x = offset.x * size.width    // scale back up
@@ -219,15 +215,21 @@ fun MyTurnScreen(
                             }
                         }
 
-                        drawPath(path, drawn.color, style = strokeStyle(drawn.strokeWidth))
+                        if (drawn.points.size == 1) {
+                            val point = drawn.points.single()
+                            drawCircle(drawn.color, drawn.strokeWidth / 2f,
+                                Offset(point.x * size.width, point.y * size.height))
+                        } else {
+                            drawPath(path, drawn.color, style = strokeStyle(drawn.strokeWidth))
+                        }
                     }
 
                     // Draw actively dragged path
                     currentPath?.let { path ->
                         drawPath(
                             path = path,
-                            color = currentColor,
-                            style = strokeStyle(currentStrokeWidth)
+                            color = streamer.color,
+                            style = strokeStyle(streamer.width)
                         )
                     }
                 }
@@ -310,8 +312,11 @@ fun MyTurnScreen(
                     )
                 }
 
-                IconButton(enabled = enabled && paths.isNotEmpty(), onClick = {
-                    if(paths.isNotEmpty()){
+                IconButton(enabled = enabled && (paths.isNotEmpty() || currentPath != null), onClick = {
+                    if (streamer.activeStrokeId != null) {
+                        streamer.cancel()
+                        currentPath = null
+                    } else if (paths.isNotEmpty()) {
                         onUndo()
                     }
                 }) {
@@ -321,8 +326,8 @@ fun MyTurnScreen(
                     )
                 }
                 IconButton(enabled = enabled, onClick = {
+                    streamer.cancel()
                     currentPath = null
-                    currentPoints.clear()
                     onClear()
                 }) {
                     Icon(

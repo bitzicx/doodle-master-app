@@ -53,9 +53,15 @@ class GameRepository @Inject constructor(@param:ApplicationContext private val c
         session.reset()
     }
 
-    fun sendEvent(event: GameEvent) = networkManager.sendEvent(event) {
-        // The backend echoes undo/clear, but excludes the drawer from strokes.
-        // Keep local strokes in the same session so rotation cannot erase them.
-        if (event.type == EventType.DRAW) session.handle(event)
+    fun sendEvent(event: GameEvent): Boolean {
+        val sent = networkManager.sendEvent(event) {
+            // Drawing messages are not echoed to the drawer.
+            if (event.type == EventType.DRAW || event.type == EventType.DRAW_STREAM) session.handle(event)
+        }
+        // Clear a cancelled local preview even if the connection was lost.
+        if (!sent && event.type == EventType.DRAW_STREAM && event.payload["phase"]?.asString == "cancel") {
+            session.handle(event)
+        }
+        return sent
     }
 }

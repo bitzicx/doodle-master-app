@@ -199,15 +199,21 @@ fun OtherPlayerTurnScreen(
                                 if (i == 0) moveTo(x, y) else lineTo(x, y)
                             }
                         }
-                        drawPath(
-                            path = path,
-                            color = drawn.color,
-                            style = Stroke(
-                                width = drawn.strokeWidth,
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round
+                        if (drawn.points.size == 1) {
+                            val point = drawn.points.single()
+                            drawCircle(drawn.color, drawn.strokeWidth / 2f,
+                                androidx.compose.ui.geometry.Offset(point.x * size.width, point.y * size.height))
+                        } else {
+                            drawPath(
+                                path = path,
+                                color = drawn.color,
+                                style = Stroke(
+                                    width = drawn.strokeWidth,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }

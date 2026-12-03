@@ -24,7 +24,7 @@ class GameRoomScreenViewModel @Inject constructor(
     val playerId = userRepository.playerId.map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
-    fun sendEvent(event: GameEvent) { gameRepository.sendEvent(event) }
+    fun sendEvent(event: GameEvent): Boolean = gameRepository.sendEvent(event)
     fun startGame() { sendEvent(GameEvent(type = EventType.START_GAME, payload = JsonObject())) }
     fun disconnect() { gameRepository.disconnect() }
 }

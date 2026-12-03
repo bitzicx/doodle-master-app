@@ -82,7 +82,8 @@ fun GameRoomScreen(
                         remainingTime = game.timer,
                         messages = game.messages,
                         enabled = canPlay,
-                        returnPath = { viewModel.sendEvent(GameEvent(EventType.DRAW, payload = it.toJsonObject())) },
+                        streamingEnabled = "draw_stream" in room.features,
+                        sendDrawingEvent = viewModel::sendEvent,
                         onUndo = { viewModel.sendEvent(GameEvent(EventType.UNDO, payload = JsonObject())) },
                         onClear = { viewModel.sendEvent(GameEvent(EventType.CLEAR, payload = JsonObject())) }
                     )

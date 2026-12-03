@@ -35,13 +35,23 @@ class NetworkManagerTest {
     }
 
     @Test fun usernameAndIdsAreEncodedAsQueryParameters() {
-        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {}))
+        val peers = java.util.concurrent.ArrayBlockingQueue<WebSocket>(1)
+        val closed = CountDownLatch(1)
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) { peers.add(webSocket) }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, reason) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { closed.countDown() }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) { closed.countDown() }
+        }))
         network.connect("ABCDE", "A & B + 😀", "id&other=bad")
         awaitState(ConnectionState.CONNECTED)
         val request = server.takeRequest(3, TimeUnit.SECONDS)!!
         assertEquals("A & B + 😀", request.requestUrl!!.queryParameter("username"))
         assertEquals("id&other=bad", request.requestUrl!!.queryParameter("playerId"))
         assertNull(request.requestUrl!!.queryParameter("other"))
+        // Finish the mock peer's close handshake before shutting down its task queue.
+        peers.poll(3, TimeUnit.SECONDS)!!.close(1000, "test complete")
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
     }
 
     @Test fun missingRoomDoesNotRetryForever() {

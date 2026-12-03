@@ -29,7 +29,10 @@ data class UpdateInfo(
 data class DrawnPath(
     val points: List<Offset>,
     val color: Color = Color.Black,
-    val strokeWidth: Float = 10f
+    val strokeWidth: Float = 10f,
+    val strokeId: String? = null,
+    val senderId: String = "",
+    val isComplete: Boolean = true
 )
 
 @Keep
@@ -42,6 +45,7 @@ enum class RoomStatus(val value: String) {
 @Keep
 enum class EventType(val value: String) {
     @SerializedName("draw") DRAW("draw"),
+    @SerializedName("draw_stream") DRAW_STREAM("draw_stream"),
     @SerializedName("chat") CHAT("chat"),
     @SerializedName("state_update") UPDATE("state_update"),
     @SerializedName("turn_start") TURN_START("turn_start"),
@@ -98,6 +102,7 @@ data class BaseRoom(
     @SerializedName("started_at") val startedAt: Long = 0,
     @SerializedName("guessed_by") val guessedBy: Map<String, Boolean> = emptyMap(),
     val scores: Map<String, Int> = emptyMap(),
+    val features: List<String> = emptyList(),
     @SerializedName("turn_order") val turnOrder: List<String> = emptyList()
 )
 @Keep
@@ -135,6 +140,7 @@ fun DrawnPath.toJsonObject(): JsonObject {
     obj.add("points", pointsArray)
     obj.addProperty("color", color.toHex())
     obj.addProperty("strokeWidth", strokeWidth)
+    strokeId?.let { obj.addProperty("strokeId", it) }
 
     return obj
 }
